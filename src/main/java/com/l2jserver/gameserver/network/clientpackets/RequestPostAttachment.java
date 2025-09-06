@@ -21,8 +21,13 @@ package com.l2jserver.gameserver.network.clientpackets;
 import static com.l2jserver.gameserver.config.Configuration.general;
 import static com.l2jserver.gameserver.model.itemcontainer.Inventory.ADENA_ID;
 
+import java.util.Arrays;
+import java.util.List;
 import java.util.Objects;
 
+import com.l2jserver.gameserver.audit.DealAudit;
+import com.l2jserver.gameserver.audit.event.CodMailEvent;
+import com.l2jserver.gameserver.audit.event.TradeEvent;
 import com.l2jserver.gameserver.datatables.ItemTable;
 import com.l2jserver.gameserver.enums.ItemLocation;
 import com.l2jserver.gameserver.enums.PrivateStoreType;
@@ -45,6 +50,7 @@ import com.l2jserver.gameserver.util.Util;
  * @author Migi
  * @author DS
  */
+//прием письма
 public final class RequestPostAttachment extends L2GameClientPacket {
 	private static final String _C__D0_6A_REQUESTPOSTATTACHMENT = "[C] D0:6A RequestPostAttachment";
 	
@@ -113,7 +119,7 @@ public final class RequestPostAttachment extends L2GameClientPacket {
 		if (attachments == null) {
 			return;
 		}
-		
+
 		int weight = 0;
 		int slots = 0;
 		
@@ -177,6 +183,7 @@ public final class RequestPostAttachment extends L2GameClientPacket {
 			}
 			
 			long count = item.getCount();
+			//по 1 айтему
 			final L2ItemInstance newItem = attachments.transferItem(attachments.getName(), item.getObjectId(), item.getCount(), activeChar.getInventory(), activeChar, null);
 			if (newItem == null) {
 				return;
@@ -194,7 +201,10 @@ public final class RequestPostAttachment extends L2GameClientPacket {
 			sm.addLong(count);
 			activeChar.sendPacket(sm);
 		}
-		
+		//log audit event
+		DealAudit.getInstance().logMailDeal(
+				new CodMailEvent(msg.getSenderId(), msg.getReceiverId(), Arrays.stream(attachments.getItems()).toList(), adena)
+		);
 		// Send updated item list to the player
 		activeChar.sendPacket(Objects.requireNonNullElseGet(playerIU, () -> new ItemList(activeChar, false)));
 		
@@ -209,6 +219,9 @@ public final class RequestPostAttachment extends L2GameClientPacket {
 		final L2PcInstance sender = L2World.getInstance().getPlayer(msg.getSenderId());
 		if (adena > 0) {
 			if (sender != null) {
+				//фактическо начисление адены отправителю в бд тут?
+				//кстати код же может где-то хрохнуться раньше этого места но после начисления айтемов получателю
+				//не относится к таске но по хорошему бы в одной транзакции записать это в бд
 				sender.addAdena("PayMail", adena, activeChar, false);
 				sm = SystemMessage.getSystemMessage(SystemMessageId.PAYMENT_OF_S1_ADENA_COMPLETED_BY_S2);
 				sm.addLong(adena);

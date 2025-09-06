@@ -42,7 +42,9 @@ public class Configuration {
 	private static final HexIdConfiguration hexId = ConfigFactory.create(HexIdConfiguration.class);
 	
 	private static final DatabaseConfiguration database = ConfigFactory.create(DatabaseConfiguration.class);
-	
+
+	private static final ClickhouseConfiguration ch = ConfigFactory.create(ClickhouseConfiguration.class);
+
 	private static final MMOConfiguration mmo = ConfigFactory.create(MMOConfiguration.class);
 	
 	private static final TelnetConfiguration telnet = ConfigFactory.create(TelnetConfiguration.class);
@@ -111,6 +113,10 @@ public class Configuration {
 	
 	public static DatabaseConfiguration database() {
 		return database;
+	}
+
+	public static ClickhouseConfiguration clickHouse() {
+		return ch;
 	}
 	
 	public static MMOConfiguration mmo() {
