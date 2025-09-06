@@ -1,18 +1,18 @@
 /*
  * Copyright © 2004-2025 L2J Server
- * 
+ *
  * This file is part of L2J Server.
- * 
+ *
  * L2J Server is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
  * the Free Software Foundation, either version 3 of the License, or
  * (at your option) any later version.
- * 
+ *
  * L2J Server is distributed in the hope that it will be useful,
  * but WITHOUT ANY WARRANTY; without even the implied warranty of
  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
  * General Public License for more details.
- * 
+ *
  * You should have received a copy of the GNU General Public License
  * along with this program. If not, see <http://www.gnu.org/licenses/>.
  */
@@ -21,12 +21,18 @@ package com.l2jserver.gameserver.model;
 import static com.l2jserver.gameserver.config.Configuration.character;
 import static com.l2jserver.gameserver.config.Configuration.general;
 
+import java.util.Arrays;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.stream.Collectors;
 
+import com.l2jserver.gameserver.audit.DealAudit;
+import com.l2jserver.gameserver.audit.event.CodMailEvent;
+import com.l2jserver.gameserver.audit.event.PrivateStoreEvent;
+import com.l2jserver.gameserver.audit.event.TradeEvent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -47,63 +53,63 @@ import com.l2jserver.gameserver.util.Util;
  */
 public class TradeList {
 	private static final Logger LOG = LoggerFactory.getLogger(TradeList.class);
-	
+
 	private final L2PcInstance _owner;
 	private L2PcInstance _partner;
 	private final List<TradeItem> _items = new CopyOnWriteArrayList<>();
 	private String _title;
 	private boolean _packaged;
-	
+
 	private boolean _confirmed = false;
 	private boolean _locked = false;
-	
+
 	public TradeList(L2PcInstance owner) {
 		_owner = owner;
 	}
-	
+
 	public L2PcInstance getOwner() {
 		return _owner;
 	}
-	
+
 	public void setPartner(L2PcInstance partner) {
 		_partner = partner;
 	}
-	
+
 	public L2PcInstance getPartner() {
 		return _partner;
 	}
-	
+
 	public void setTitle(String title) {
 		_title = title;
 	}
-	
+
 	public String getTitle() {
 		return _title;
 	}
-	
+
 	public boolean isLocked() {
 		return _locked;
 	}
-	
+
 	public boolean isConfirmed() {
 		return _confirmed;
 	}
-	
+
 	public boolean isPackaged() {
 		return _packaged;
 	}
-	
+
 	public void setPackaged(boolean value) {
 		_packaged = value;
 	}
-	
+
 	/**
 	 * @return all items from TradeList
 	 */
 	public TradeItem[] getItems() {
 		return _items.toArray(new TradeItem[0]);
 	}
-	
+
 	/**
 	 * Returns the list of items in inventory available for transaction
 	 * @return L2ItemInstance : items in inventory
@@ -117,14 +123,14 @@ public class TradeList {
 		}
 		return list;
 	}
-	
+
 	/**
 	 * @return Item List size
 	 */
 	public int getItemCount() {
 		return _items.size();
 	}
-	
+
 	/**
 	 * Adjust available item from Inventory by the one in this list
 	 * @param item : L2ItemInstance to be adjusted
@@ -143,7 +149,7 @@ public class TradeList {
 		}
 		return new TradeItem(item, item.getCount(), item.getReferencePrice());
 	}
-	
+
 	/**
 	 * Adjust ItemRequest by corresponding item in this list using its <b>ObjectId</b>
 	 * @param item : ItemRequest to be adjusted
@@ -159,7 +165,7 @@ public class TradeList {
 		}
 		item.setCount(0);
 	}
-	
+
 	/**
 	 * Add simplified item to TradeList
 	 * @param objectId : int
@@ -169,7 +175,7 @@ public class TradeList {
 	public TradeItem addItem(int objectId, long count) {
 		return addItem(objectId, count, 0);
 	}
-	
+
 	/**
 	 * Add item to TradeList
 	 * @param objectId : int
@@ -182,53 +188,53 @@ public class TradeList {
 			LOG.warn("{}: Attempt to modify locked TradeList!", _owner.getName());
 			return null;
 		}
-		
+
 		L2Object o = L2World.getInstance().findObject(objectId);
 		if (!(o instanceof L2ItemInstance item)) {
 			LOG.warn("{}: Trying to add something other than an item!", _owner.getName());
 			return null;
 		}
-		
+
 		if (!(item.isTradeable() || (getOwner().isGM() && general().gmTradeRestrictedItems())) || item.isQuestItem()) {
 			LOG.warn("{}: Attempt to add a restricted item!", _owner.getName());
 			return null;
 		}
-		
+
 		if (!getOwner().getInventory().canManipulateWithItemId(item.getId())) {
 			LOG.warn("{}: Attempt to add an item that can't manipulate!", _owner.getName());
 			return null;
 		}
-		
+
 		if ((count <= 0) || (count > item.getCount())) {
 			LOG.warn("{}: Attempt to add an item with invalid item count!", _owner.getName());
 			return null;
 		}
-		
+
 		if (!item.isStackable() && (count > 1)) {
 			LOG.warn("{}: Attempt to add non-stackable item to TradeList with count > 1!", _owner.getName());
 			return null;
 		}
-		
+
 		if ((character().getMaxAdena() / count) < price) {
 			LOG.warn("{}: Attempt to overflow adena !", _owner.getName());
 			return null;
 		}
-		
+
 		for (TradeItem checkitem : _items) {
 			if (checkitem.getObjectId() == objectId) {
 				LOG.warn("{}: Attempt to add an item that is already present!", _owner.getName());
 				return null;
 			}
 		}
-		
+
 		TradeItem titem = new TradeItem(item, count, price);
 		_items.add(titem);
-		
+
 		// If Player has already confirmed this trade, invalidate the confirmation
 		invalidateConfirmation();
 		return titem;
 	}
-	
+
 	/**
 	 * Add item to TradeList
 	 */
@@ -237,35 +243,35 @@ public class TradeList {
 			LOG.warn("{}: Attempt to modify locked TradeList!", _owner.getName());
 			return null;
 		}
-		
+
 		L2Item item = ItemTable.getInstance().getTemplate(itemId);
 		if (item == null) {
 			LOG.warn("{}: Attempt to add invalid item to TradeList!", _owner.getName());
 			return null;
 		}
-		
+
 		if (!item.isTradeable() || item.isQuestItem()) {
 			return null;
 		}
-		
+
 		if (!item.isStackable() && (count > 1)) {
 			LOG.warn("{}: Attempt to add non-stackable item to TradeList with count > 1!", _owner.getName());
 			return null;
 		}
-		
+
 		if ((character().getMaxAdena() / count) < price) {
 			LOG.warn("{}: Attempt to overflow adena !", _owner.getName());
 			return null;
 		}
-		
+
 		TradeItem titem = new TradeItem(item, count, price);
 		_items.add(titem);
-		
+
 		// If Player has already confirmed this trade, invalidate the confirmation
 		invalidateConfirmation();
 		return titem;
 	}
-	
+
 	/**
 	 * Remove item from TradeList
 	 * @param objectId : int
@@ -278,7 +284,7 @@ public class TradeList {
 			LOG.warn("{}: Attempt to modify locked TradeList!", _owner.getName());
 			return null;
 		}
-		
+
 		for (TradeItem titem : _items) {
 			if ((titem.getObjectId() == objectId) || (titem.getItem().getId() == itemId)) {
 				// If Partner has already confirmed this trade, invalidate the confirmation
@@ -290,20 +296,20 @@ public class TradeList {
 					}
 					partnerList.invalidateConfirmation();
 				}
-				
+
 				// Reduce item count or complete item
 				if ((count != -1) && (titem.getCount() > count)) {
 					titem.setCount(titem.getCount() - count);
 				} else {
 					_items.remove(titem);
 				}
-				
+
 				return titem;
 			}
 		}
 		return null;
 	}
-	
+
 	/**
 	 * Update items in TradeList according their quantity in owner inventory
 	 */
@@ -317,14 +323,14 @@ public class TradeList {
 			}
 		}
 	}
-	
+
 	/**
 	 * Lockes TradeList, no further changes are allowed
 	 */
 	public void lock() {
 		_locked = true;
 	}
-	
+
 	/**
 	 * Clears item list
 	 */
@@ -332,7 +338,7 @@ public class TradeList {
 		_items.clear();
 		_locked = false;
 	}
-	
+
 	/**
 	 * Confirms TradeList
 	 * @return : boolean
@@ -341,7 +347,7 @@ public class TradeList {
 		if (_confirmed) {
 			return true; // Already confirmed
 		}
-		
+
 		// If Partner has already confirmed this trade, proceed exchange
 		if (_partner != null) {
 			TradeList partnerList = _partner.getActiveTradeList();
@@ -349,7 +355,7 @@ public class TradeList {
 				LOG.warn("{}: Trading partner ({}) is invalid in this trade!", _partner.getName(), _partner.getName());
 				return false;
 			}
-			
+
 			// Synchronization order to avoid deadlock
 			TradeList sync1, sync2;
 			if (getOwner().getObjectId() > partnerList.getOwner().getObjectId()) {
@@ -359,7 +365,7 @@ public class TradeList {
 				sync1 = this;
 				sync2 = partnerList;
 			}
-			
+
 			synchronized (sync1) {
 				synchronized (sync2) {
 					_confirmed = true;
@@ -372,7 +378,7 @@ public class TradeList {
 						if (!validate()) {
 							return false;
 						}
-						
+
 						doExchange(partnerList);
 					} else {
 						_partner.onTradeConfirm(_owner);
@@ -382,17 +388,17 @@ public class TradeList {
 		} else {
 			_confirmed = true;
 		}
-		
+
 		return _confirmed;
 	}
-	
+
 	/**
 	 * Cancels TradeList confirmation
 	 */
 	public void invalidateConfirmation() {
 		_confirmed = false;
 	}
-	
+
 	/**
 	 * Validates TradeList with owner inventory
 	 */
@@ -402,7 +408,7 @@ public class TradeList {
 			LOG.warn("Invalid owner of TradeList");
 			return false;
 		}
-		
+
 		// Check for Item validity
 		for (TradeItem titem : _items) {
 			L2ItemInstance item = _owner.checkItemManipulation(titem.getObjectId(), titem.getCount(), "transfer");
@@ -411,10 +417,10 @@ public class TradeList {
 				return false;
 			}
 		}
-		
+
 		return true;
 	}
-	
+
 	/**
 	 * Transfers all TradeItems from inventory to partner
 	 */
@@ -424,11 +430,12 @@ public class TradeList {
 			if (oldItem == null) {
 				return false;
 			}
+			//обмен тут
 			L2ItemInstance newItem = _owner.getInventory().transferItem("Trade", titem.getObjectId(), titem.getCount(), partner.getInventory(), _owner, _partner);
 			if (newItem == null) {
 				return false;
 			}
-			
+
 			// Add changes to inventory update packets
 			if (ownerIU != null) {
 				if ((oldItem.getCount() > 0) && (oldItem != newItem)) {
@@ -437,7 +444,7 @@ public class TradeList {
 					ownerIU.addRemovedItem(oldItem);
 				}
 			}
-			
+
 			if (partnerIU != null) {
 				if (newItem.getCount() > titem.getCount()) {
 					partnerIU.addModifiedItem(newItem);
@@ -448,14 +455,14 @@ public class TradeList {
 		}
 		return true;
 	}
-	
+
 	/**
 	 * @param partner
 	 * @return items slots count
 	 */
 	public int countItemsSlots(L2PcInstance partner) {
 		int slots = 0;
-		
+
 		for (TradeItem item : _items) {
 			if (item == null) {
 				continue;
@@ -470,16 +477,16 @@ public class TradeList {
 				slots++;
 			}
 		}
-		
+
 		return slots;
 	}
-	
+
 	/**
 	 * @return the weight of items in tradeList
 	 */
 	public int calcItemsWeight() {
 		long weight = 0;
-		
+
 		for (TradeItem item : _items) {
 			if (item == null) {
 				continue;
@@ -490,17 +497,17 @@ public class TradeList {
 			}
 			weight += item.getCount() * template.getWeight();
 		}
-		
+
 		return (int) Math.min(weight, Integer.MAX_VALUE);
 	}
-	
+
 	/**
 	 * Proceeds with trade
 	 * @param partnerList
 	 */
 	private void doExchange(TradeList partnerList) {
 		boolean success = false;
-		
+
 		// check weight and slots
 		if ((!getOwner().getInventory().validateWeight(partnerList.calcItemsWeight())) || !(partnerList.getOwner().getInventory().validateWeight(calcItemsWeight()))) {
 			partnerList.getOwner().sendPacket(SystemMessageId.WEIGHT_LIMIT_EXCEEDED);
@@ -512,15 +519,19 @@ public class TradeList {
 			// Prepare inventory update packet
 			InventoryUpdate ownerIU = general().forceInventoryUpdate() ? null : new InventoryUpdate();
 			InventoryUpdate partnerIU = general().forceInventoryUpdate() ? null : new InventoryUpdate();
-			
+
 			// Transfer items
 			partnerList.TransferItems(getOwner(), partnerIU, ownerIU);
 			TransferItems(partnerList.getOwner(), ownerIU, partnerIU);
-			
+			//log audit event
+            DealAudit.getInstance().logTradeDeal(
+                    new TradeEvent(_owner.getId(), _partner.getId(), _items, partnerList._items)
+            );
+
 			// Send inventory update packet
 			_owner.sendPacket(Objects.requireNonNullElseGet(ownerIU, () -> new ItemList(_owner, false)));
 			_partner.sendPacket(Objects.requireNonNullElseGet(partnerIU, () -> new ItemList(_partner, false)));
-			
+
 			// Update current load as well
 			StatusUpdate playerSU = new StatusUpdate(_owner);
 			playerSU.addAttribute(StatusUpdate.CUR_LOAD, _owner.getCurrentLoad());
@@ -528,14 +539,14 @@ public class TradeList {
 			playerSU = new StatusUpdate(_partner);
 			playerSU.addAttribute(StatusUpdate.CUR_LOAD, _partner.getCurrentLoad());
 			_partner.sendPacket(playerSU);
-			
+
 			success = true;
 		}
 		// Finish the trade
 		partnerList.getOwner().onTradeFinish(success);
 		getOwner().onTradeFinish(success);
 	}
-	
+
 	/**
 	 * Buy items from this PrivateStore list
 	 * @param player
@@ -546,26 +557,26 @@ public class TradeList {
 		if (_locked) {
 			return 1;
 		}
-		
+
 		if (!validate()) {
 			lock();
 			return 1;
 		}
-		
+
 		if (!_owner.isOnline() || !player.isOnline()) {
 			return 1;
 		}
-		
+
 		int slots = 0;
 		int weight = 0;
 		long totalPrice = 0;
-		
+
 		final PcInventory ownerInventory = _owner.getInventory();
 		final PcInventory playerInventory = player.getInventory();
-		
+
 		for (ItemRequest item : items) {
 			boolean found = false;
-			
+
 			for (TradeItem ti : _items) {
 				if (ti.getObjectId() == item.getObjectId()) {
 					if (ti.getPrice() == item.getPrice()) {
@@ -583,18 +594,18 @@ public class TradeList {
 					Util.handleIllegalPlayerAction(player, "[TradeList.privateStoreBuy()] Player " + player.getName() + " tried to cheat the package sell and buy only a part of the package! Ban this player for bot usage!");
 					return 2;
 				}
-				
+
 				item.setCount(0);
 				continue;
 			}
-			
+
 			// check for overflow in the single item
 			if ((character().getMaxAdena() / item.getCount()) < item.getPrice()) {
 				// private store attempting to overflow - disable it
 				lock();
 				return 1;
 			}
-			
+
 			totalPrice += item.getCount() * item.getPrice();
 			// check for overflow of the total price
 			if ((character().getMaxAdena() < totalPrice) || (totalPrice < 0)) {
@@ -602,7 +613,7 @@ public class TradeList {
 				lock();
 				return 1;
 			}
-			
+
 			// Check if requested item is available for manipulation
 			L2ItemInstance oldItem = _owner.checkItemManipulation(item.getObjectId(), item.getCount(), "sell");
 			if ((oldItem == null) || !oldItem.isTradeable()) {
@@ -610,7 +621,7 @@ public class TradeList {
 				lock();
 				return 2;
 			}
-			
+
 			L2Item template = ItemTable.getInstance().getTemplate(item.getItemId());
 			if (template == null) {
 				continue;
@@ -622,27 +633,29 @@ public class TradeList {
 				slots++;
 			}
 		}
-		
+
 		if (totalPrice > playerInventory.getAdena()) {
 			player.sendPacket(SystemMessageId.YOU_NOT_ENOUGH_ADENA);
 			return 1;
 		}
-		
+
 		if (!playerInventory.validateWeight(weight)) {
 			player.sendPacket(SystemMessageId.WEIGHT_LIMIT_EXCEEDED);
 			return 1;
 		}
-		
+
 		if (!playerInventory.validateCapacity(slots)) {
 			player.sendPacket(SystemMessageId.SLOTS_FULL);
 			return 1;
 		}
-		
+
 		// Prepare inventory update packets
 		final InventoryUpdate ownerIU = new InventoryUpdate();
 		final InventoryUpdate playerIU = new InventoryUpdate();
-		
+
 		final L2ItemInstance adenaItem = playerInventory.getAdenaInstance();
+
+		//уменьшение адены бд?
 		if (!playerInventory.reduceAdena("PrivateStore", totalPrice, player, _owner)) {
 			player.sendPacket(SystemMessageId.YOU_NOT_ENOUGH_ADENA);
 			return 1;
@@ -650,15 +663,15 @@ public class TradeList {
 		playerIU.addItem(adenaItem);
 		ownerInventory.addAdena("PrivateStore", totalPrice, _owner, player);
 		// ownerIU.addItem(ownerInventory.getAdenaInstance());
-		
+
 		boolean ok = true;
-		
+
 		// Transfer items
 		for (ItemRequest item : items) {
 			if (item.getCount() == 0) {
 				continue;
 			}
-			
+
 			// Check if requested item is available for manipulation
 			L2ItemInstance oldItem = _owner.checkItemManipulation(item.getObjectId(), item.getCount(), "sell");
 			if (oldItem == null) {
@@ -667,15 +680,16 @@ public class TradeList {
 				ok = false;
 				break;
 			}
-			
+
 			// Proceed with item transfer
+			//покупка у торгаша
 			L2ItemInstance newItem = ownerInventory.transferItem("PrivateStore", item.getObjectId(), item.getCount(), playerInventory, _owner, player);
 			if (newItem == null) {
 				ok = false;
 				break;
 			}
 			removeItem(item.getObjectId(), -1, item.getCount());
-			
+
 			// Add changes to inventory update packets
 			if ((oldItem.getCount() > 0) && (oldItem != newItem)) {
 				ownerIU.addModifiedItem(oldItem);
@@ -687,7 +701,7 @@ public class TradeList {
 			} else {
 				playerIU.addNewItem(newItem);
 			}
-			
+
 			// Send messages about the transaction to both players
 			if (newItem.isStackable()) {
 				SystemMessage msg = SystemMessage.getSystemMessage(SystemMessageId.C1_PURCHASED_S3_S2_S);
@@ -695,7 +709,7 @@ public class TradeList {
 				msg.addItemName(newItem);
 				msg.addLong(item.getCount());
 				_owner.sendPacket(msg);
-				
+
 				msg = SystemMessage.getSystemMessage(SystemMessageId.PURCHASED_S3_S2_S_FROM_C1);
 				msg.addString(_owner.getName());
 				msg.addItemName(newItem);
@@ -706,14 +720,17 @@ public class TradeList {
 				msg.addString(player.getName());
 				msg.addItemName(newItem);
 				_owner.sendPacket(msg);
-				
+
 				msg = SystemMessage.getSystemMessage(SystemMessageId.PURCHASED_S2_FROM_C1);
 				msg.addString(_owner.getName());
 				msg.addItemName(newItem);
 				player.sendPacket(msg);
 			}
 		}
-		
+		//log audit event
+		DealAudit.getInstance().logPrivateStoreDeal(
+				new PrivateStoreEvent(_owner.getId(), player.getId(), items.stream().toList(), totalPrice)
+		);
 		// Send inventory update packet
 		_owner.sendPacket(ownerIU);
 		player.sendPacket(playerIU);
@@ -722,7 +739,7 @@ public class TradeList {
 		}
 		return 2;
 	}
-	
+
 	/**
 	 * Sell items to this PrivateStore list
 	 * @param player
@@ -733,26 +750,26 @@ public class TradeList {
 		if (_locked) {
 			return false;
 		}
-		
+
 		if (!_owner.isOnline() || !player.isOnline()) {
 			return false;
 		}
-		
+
 		boolean ok = false;
-		
+
 		final PcInventory ownerInventory = _owner.getInventory();
 		final PcInventory playerInventory = player.getInventory();
-		
+
 		// Prepare inventory update packet
 		final InventoryUpdate ownerIU = new InventoryUpdate();
 		final InventoryUpdate playerIU = new InventoryUpdate();
-		
+
 		long totalPrice = 0;
-		
+
 		for (ItemRequest item : items) {
 			// searching item in tradelist using itemId
 			boolean found = false;
-			
+
 			for (TradeItem ti : _items) {
 				if (ti.getItem().getId() == item.getItemId()) {
 					// price should be the same
@@ -771,24 +788,24 @@ public class TradeList {
 			if (!found) {
 				continue;
 			}
-			
+
 			// check for overflow in the single item
 			if ((character().getMaxAdena() / item.getCount()) < item.getPrice()) {
 				lock();
 				break;
 			}
-			
+
 			long _totalPrice = totalPrice + (item.getCount() * item.getPrice());
 			// check for overflow of the total price
 			if ((character().getMaxAdena() < _totalPrice) || (_totalPrice < 0)) {
 				lock();
 				break;
 			}
-			
+
 			if (ownerInventory.getAdena() < _totalPrice) {
 				continue;
 			}
-			
+
 			// Check if requested item is available for manipulation
 			int objectId = item.getObjectId();
 			L2ItemInstance oldItem = player.checkItemManipulation(objectId, item.getCount(), "sell");
@@ -809,23 +826,24 @@ public class TradeList {
 				Util.handleIllegalPlayerAction(player, player + " is cheating with sell items");
 				return false;
 			}
-			
+
 			if (!oldItem.isTradeable()) {
 				continue;
 			}
-			
+
 			// Proceed with item transfer
+			//продажа вещей отргашу
 			L2ItemInstance newItem = playerInventory.transferItem("PrivateStore", objectId, item.getCount(), ownerInventory, player, _owner);
 			if (newItem == null) {
 				continue;
 			}
-			
+
 			removeItem(-1, item.getItemId(), item.getCount());
 			ok = true;
-			
+
 			// increase total price only after successful transaction
 			totalPrice = _totalPrice;
-			
+
 			// Add changes to inventory update packets
 			if ((oldItem.getCount() > 0) && (oldItem != newItem)) {
 				playerIU.addModifiedItem(oldItem);
@@ -837,7 +855,7 @@ public class TradeList {
 			} else {
 				ownerIU.addNewItem(newItem);
 			}
-			
+
 			// Send messages about the transaction to both players
 			if (newItem.isStackable()) {
 				SystemMessage msg = SystemMessage.getSystemMessage(SystemMessageId.PURCHASED_S3_S2_S_FROM_C1);
@@ -845,7 +863,7 @@ public class TradeList {
 				msg.addItemName(newItem);
 				msg.addLong(item.getCount());
 				_owner.sendPacket(msg);
-				
+
 				msg = SystemMessage.getSystemMessage(SystemMessageId.C1_PURCHASED_S3_S2_S);
 				msg.addString(_owner.getName());
 				msg.addItemName(newItem);
@@ -856,14 +874,16 @@ public class TradeList {
 				msg.addString(player.getName());
 				msg.addItemName(newItem);
 				_owner.sendPacket(msg);
-				
+
 				msg = SystemMessage.getSystemMessage(SystemMessageId.C1_PURCHASED_S2);
 				msg.addString(_owner.getName());
 				msg.addItemName(newItem);
 				player.sendPacket(msg);
 			}
 		}
-		
+		DealAudit.getInstance().logPrivateStoreDeal(
+				new PrivateStoreEvent(player.getId(), _owner.getId(), Arrays.stream(items).collect(Collectors.toList()), totalPrice)
+		);
 		if (totalPrice > 0) {
 			// Transfer adena
 			if (totalPrice > ownerInventory.getAdena()) {
@@ -876,7 +896,7 @@ public class TradeList {
 			playerInventory.addAdena("PrivateStore", totalPrice, player, _owner);
 			playerIU.addItem(playerInventory.getAdenaInstance());
 		}
-		
+
 		if (ok) {
 			// Send inventory update packet
 			_owner.sendPacket(ownerIU);
